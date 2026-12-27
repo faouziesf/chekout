@@ -103,6 +103,21 @@
                 });
             }
             
+            // MODIFIER : Gestionnaires pour les champs taille et couleur
+            if ($('#wc_opc_product_size').length) {
+                $('#wc_opc_product_size').on('change', function() {
+                    self.updateDraftField('size', $(this).val());
+                    self.saveFormData();
+                });
+            }
+            
+            if ($('#wc_opc_product_color').length) {
+                $('#wc_opc_product_color').on('change', function() {
+                    self.updateDraftField('color', $(this).val());
+                    self.saveFormData();
+                });
+            }
+            
             // Écouteur pour les options de bundle
             $('body').on('change', 'input[name="bundle_option"]', function() {
                 self.handleBundleOptionChange($(this));
@@ -218,7 +233,18 @@
         updateDraftField: function(field, value) {
             // Si le gestionnaire de commandes draft est disponible
             if (window.DraftOrderManager) {
-                window.DraftOrderManager.updateDraftOrder(field, value);
+                // Mapper les noms de champs
+                var fieldMap = {
+                    'name': 'name',
+                    'address': 'address',
+                    'quantity': 'quantity',
+                    'bundle': 'bundle',
+                    'size': 'product_size',     // NOUVEAU
+                    'color': 'product_color'    // NOUVEAU
+                };
+                
+                var mappedField = fieldMap[field] || field;
+                window.DraftOrderManager.updateDraftOrder(mappedField, value);
             }
         },
         
@@ -346,6 +372,22 @@
                 return false;
             }
             
+            // Vérifier la taille si requise
+            var sizeField = $('#wc_opc_product_size');
+            if (sizeField.length && sizeField.prop('required') && !sizeField.val()) {
+                this.showError('Veuillez choisir une taille');
+                sizeField.focus();
+                return false;
+            }
+            
+            // Vérifier la couleur si requise
+            var colorField = $('#wc_opc_product_color');
+            if (colorField.length && colorField.prop('required') && !colorField.val()) {
+                this.showError('Veuillez choisir une couleur');
+                colorField.focus();
+                return false;
+            }
+            
             return true;
         },
         
@@ -430,6 +472,8 @@
                         address: this.elements.addressField ? this.elements.addressField.val() : '',
                         quantity: this.elements.quantityField ? this.elements.quantityField.val() : 1,
                         bundle: $('input[name="bundle_option"]:checked').val() || '',
+                        size: $('#wc_opc_product_size').val() || '',
+                        color: $('#wc_opc_product_color').val() || '',
                         timestamp: new Date().getTime()
                     };
                     
@@ -481,6 +525,14 @@
                                     bundleOption.prop('checked', true);
                                     this.handleBundleOptionChange(bundleOption);
                                 }
+                            }
+                            
+                            if (formData.size && $('#wc_opc_product_size').length) {
+                                $('#wc_opc_product_size').val(formData.size);
+                            }
+                            
+                            if (formData.color && $('#wc_opc_product_color').length) {
+                                $('#wc_opc_product_color').val(formData.color);
                             }
                             
                             console.log('📋 Données formulaire restaurées');

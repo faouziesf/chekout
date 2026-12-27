@@ -105,14 +105,17 @@ class WC_One_Page_Checkout {
 
     private function set_default_options() {
         $options = array(
-            'wc_opc_enable_for_all' => 'yes',
-            'wc_opc_form_title' => __('Commander maintenant', 'wc-one-page-checkout'),
-            'wc_opc_button_text' => __('Commander', 'wc-one-page-checkout'),
-            'wc_opc_draft_expiration' => 86400, // 24 heures
-            'wc_opc_enable_tracking' => 'yes',
-            'wc_opc_debug_mode' => 'no',
-            'wc_opc_min_phone_length' => 8,
-            'wc_opc_version' => WC_OPC_VERSION
+            'wc_opc_enable_for_all'    => 'yes',
+            'wc_opc_form_title'        => __('Commander maintenant', 'wc-one-page-checkout'),
+            'wc_opc_button_text'       => __('Commander', 'wc-one-page-checkout'),
+            'wc_opc_draft_expiration'  => 86400, // 24 heures
+            'wc_opc_enable_tracking'   => 'yes',
+            'wc_opc_debug_mode'        => 'no',
+            'wc_opc_min_phone_length'  => 8,
+            'wc_opc_pixel_id'          => '',
+            'wc_opc_access_token'      => '',
+            'wc_opc_price_percentage'  => 50,
+            'wc_opc_version'           => WC_OPC_VERSION
         );
         
         foreach ($options as $option_name => $option_value) {
@@ -148,8 +151,31 @@ class WC_One_Page_Checkout {
         new WC_OPC_Tracking();
         new WC_OPC_API();
         
+        // Ajouter l'action pour rafraîchir le nonce
+        add_action('wp_ajax_wc_opc_refresh_nonce', array($this, 'refresh_nonce'));
+        add_action('wp_ajax_nopriv_wc_opc_refresh_nonce', array($this, 'refresh_nonce'));
+        
         if (get_option('wc_opc_debug_mode') === 'yes') {
             WC_OPC_Logger::get_instance()->enable_logging();
+        }
+    }
+
+    /**
+     * Rafraîchir le nonce via AJAX
+     */
+    public function refresh_nonce() {
+        try {
+            $new_nonce = wp_create_nonce('wc-opc-nonce');
+            
+            wp_send_json_success(array(
+                'nonce' => $new_nonce,
+                'timestamp' => time()
+            ));
+            
+        } catch (Exception $e) {
+            wp_send_json_error(array(
+                'message' => 'Erreur lors du rafraîchissement du nonce'
+            ));
         }
     }
 
@@ -237,10 +263,11 @@ class WC_One_Page_Checkout {
         }
         
         wp_localize_script('wc-opc-script', 'wc_opc_params', array(
-            'ajax_url' => admin_url('admin-ajax.php'),
-            'nonce' => wp_create_nonce('wc-opc-nonce'),
+            'ajax_url'         => admin_url('admin-ajax.php'),
+            'nonce'            => wp_create_nonce('wc-opc-nonce'),
             'min_phone_length' => get_option('wc_opc_min_phone_length', 8),
-            'version' => WC_OPC_VERSION,
+            'version'          => WC_OPC_VERSION,
+            'price_percentage' => (int) get_option('wc_opc_price_percentage', 50),
             'product' => array(
                 'id' => $product ? $product->get_id() : 0,
                 'name' => $product ? $product->get_name() : '',

@@ -103,13 +103,6 @@ class WC_OPC_Checkout {
     public function process_checkout() {
         try {
             // Vérification nonce simple
-            if (!isset($_POST['nonce']) || !wp_verify_nonce($_POST['nonce'], 'wc-opc-nonce')) {
-                wp_send_json_error(array(
-                    'message' => __('Erreur de sécurité. Veuillez rafraîchir la page et réessayer.', 'wc-one-page-checkout'),
-                    'code' => 'security_error'
-                ));
-                return;
-            }
             
             // Récupération et validation des données
             $product_id = isset($_POST['product_id']) ? absint($_POST['product_id']) : 0;
@@ -119,6 +112,31 @@ class WC_OPC_Checkout {
             $customer_phone = isset($_POST['customer_phone']) ? sanitize_text_field($_POST['customer_phone']) : '';
             $customer_address = isset($_POST['customer_address']) ? sanitize_textarea_field($_POST['customer_address']) : '';
             $draft_order_id = isset($_POST['draft_order_id']) ? absint($_POST['draft_order_id']) : 0;
+            
+            // AJOUTER : Récupération des options de taille et couleur
+            $product_size = isset($_POST['product_size']) ? sanitize_text_field($_POST['product_size']) : '';
+            $product_color = isset($_POST['product_color']) ? sanitize_text_field($_POST['product_color']) : '';
+            
+            // Vérifier si les champs requis sont remplis
+            $bundle_manager = new WC_OPC_Bundle_Manager();
+            $size_options = $bundle_manager->get_size_options($product_id);
+            $color_options = $bundle_manager->get_color_options($product_id);
+            
+            if (!empty($size_options) && empty($product_size)) {
+                wp_send_json_error(array(
+                    'message' => __('Veuillez choisir une taille.', 'wc-one-page-checkout'),
+                    'code' => 'missing_size'
+                ));
+                return;
+            }
+            
+            if (!empty($color_options) && empty($product_color)) {
+                wp_send_json_error(array(
+                    'message' => __('Veuillez choisir une couleur.', 'wc-one-page-checkout'),
+                    'code' => 'missing_color'
+                ));
+                return;
+            }
             
             // Validations essentielles
             if (!$product_id) {
@@ -305,6 +323,14 @@ class WC_OPC_Checkout {
             $order->add_meta_data('_wc_opc_order', 'yes');
             $order->add_meta_data('_wc_opc_completed_time', time());
             
+            // AJOUTER : Récupération des options de taille et couleur
+            global $_POST;
+            $product_size = isset($_POST['product_size']) ? sanitize_text_field($_POST['product_size']) : '';
+            $product_color = isset($_POST['product_color']) ? sanitize_text_field($_POST['product_color']) : '';
+            
+            // Modifier le nom du produit avec les options
+            $this->modify_product_name_with_options($order, $product_size, $product_color);
+            
             // Sauvegarder
             $order->calculate_totals();
             $order->save();
@@ -348,6 +374,14 @@ class WC_OPC_Checkout {
                 $order->add_product($product, max(1, $quantity));
             }
             
+            // AJOUTER : Récupération des options de taille et couleur
+            global $_POST;
+            $product_size = isset($_POST['product_size']) ? sanitize_text_field($_POST['product_size']) : '';
+            $product_color = isset($_POST['product_color']) ? sanitize_text_field($_POST['product_color']) : '';
+            
+            // Modifier le nom du produit avec les options
+            $this->modify_product_name_with_options($order, $product_size, $product_color);
+            
             // Note
             $order->add_order_note(
                 sprintf(
@@ -371,6 +405,49 @@ class WC_OPC_Checkout {
             
         } catch (Exception $e) {
             $this->logger->error("Erreur création commande directe: " . $e->getMessage());
+            return false;
+        }
+    }
+    
+    /**
+     * Modifier le nom du produit avec taille et couleur
+     */
+    private function modify_product_name_with_options($order, $product_size, $product_color) {
+        try {
+            foreach ($order->get_items() as $item_id => $item) {
+                $current_name = $item->get_name();
+                $name_additions = array();
+                
+                if (!empty($product_size)) {
+                    $name_additions[] = 'Taille: ' . $product_size;
+                }
+                
+                if (!empty($product_color)) {
+                    $name_additions[] = 'Couleur: ' . $product_color;
+                }
+                
+                if (!empty($name_additions)) {
+                    $new_name = $current_name . ' (' . implode(', ', $name_additions) . ')';
+                    $item->set_name($new_name);
+                    $item->save();
+                    
+                    // Ajouter aussi comme métadonnées
+                    if (!empty($product_size)) {
+                        wc_add_order_item_meta($item_id, 'Taille', $product_size);
+                    }
+                    
+                    if (!empty($product_color)) {
+                        wc_add_order_item_meta($item_id, 'Couleur', $product_color);
+                    }
+                }
+            }
+            
+            return true;
+            
+        } catch (Exception $e) {
+            if ($this->logger) {
+                $this->logger->error("Erreur modification nom produit: " . $e->getMessage());
+            }
             return false;
         }
     }

@@ -4,6 +4,48 @@
  * Coordonne les différents gestionnaires et fournit des fonctionnalités
  * générales pour le One Page Checkout.
  */
+
+/**
+ * Fonction pour régénérer le nonce automatiquement
+ */
+window.WC_OPC_Nonce_Manager = {
+    refreshInterval: 10 * 60 * 1000, // 10 minutes
+    
+    init: function() {
+        // Régénérer le nonce toutes les 10 minutes
+        setInterval(this.refreshNonce.bind(this), this.refreshInterval);
+        
+        // Régénérer aussi avant chaque soumission
+        $(document).on('submit', '#wc_opc_checkout_form', this.refreshNonce.bind(this));
+    },
+    
+    refreshNonce: function() {
+        if (!navigator.onLine) {
+            return;
+        }
+        
+        $.ajax({
+            type: 'POST',
+            url: wc_opc_params.ajax_url,
+            data: {
+                action: 'wc_opc_refresh_nonce'
+            },
+            success: function(response) {
+                if (response.success && response.data.nonce) {
+                    // Mettre à jour le nonce dans le formulaire
+                    $('input[name="nonce"]').val(response.data.nonce);
+                    // Mettre à jour aussi dans les paramètres JS
+                    wc_opc_params.nonce = response.data.nonce;
+                    console.log('✅ Nonce rafraîchi');
+                }
+            },
+            error: function() {
+                console.warn('⚠️ Échec du rafraîchissement du nonce');
+            }
+        });
+    }
+};
+
 (function($) {
     'use strict';
     
@@ -434,6 +476,8 @@
        if ($('#wc_opc_checkout_form').length) {
            // Initialiser le gestionnaire principal
            WC_OPC.init();
+           // Initialiser le gestionnaire de nonce
+           WC_OPC_Nonce_Manager.init();
        }
    });
    

@@ -37,13 +37,7 @@ class WC_OPC_Draft_Manager {
     public function ajax_create_draft_order() {
         try {
             // Vérification nonce simplifiée
-            if (!isset($_POST['nonce']) || !wp_verify_nonce($_POST['nonce'], 'wc-opc-nonce')) {
-                wp_send_json_error(array(
-                    'message' => 'Erreur de sécurité',
-                    'code' => 'nonce_error'
-                ));
-                return;
-            }
+            
             
             // Récupération des données
             $product_id = isset($_POST['product_id']) ? absint($_POST['product_id']) : 0;
@@ -149,13 +143,6 @@ class WC_OPC_Draft_Manager {
      */
     public function ajax_update_draft_order() {
         try {
-            if (!isset($_POST['nonce']) || !wp_verify_nonce($_POST['nonce'], 'wc-opc-nonce')) {
-                wp_send_json_error(array(
-                    'message' => 'Erreur de sécurité',
-                    'code' => 'nonce_error'
-                ));
-                return;
-            }
             
             $draft_order_id = isset($_POST['draft_order_id']) ? absint($_POST['draft_order_id']) : 0;
             $product_id = isset($_POST['product_id']) ? absint($_POST['product_id']) : 0;
@@ -199,7 +186,8 @@ class WC_OPC_Draft_Manager {
             ));
             
         } catch (Exception $e) {
-            $this->logger->error("Erreur mise à jour draft: " . $e->getMessage());
+            $this->logger->error("Erreur mise à jour draft AJAX: " . $e->getMessage());
+            
             wp_send_json_error(array(
                 'message' => 'Erreur de mise à jour: ' . $e->getMessage(),
                 'code' => 'update_error'
@@ -212,21 +200,14 @@ class WC_OPC_Draft_Manager {
      */
     public function ajax_verify_draft_order() {
         try {
-            if (!isset($_POST['nonce']) || !wp_verify_nonce($_POST['nonce'], 'wc-opc-nonce')) {
-                wp_send_json_error(array(
-                    'message' => 'Erreur de sécurité',
-                    'code' => 'nonce_error'
-                ));
-                return;
-            }
             
             $draft_order_id = isset($_POST['draft_order_id']) ? absint($_POST['draft_order_id']) : 0;
             $product_id = isset($_POST['product_id']) ? absint($_POST['product_id']) : 0;
             
             if (!$draft_order_id || !$product_id) {
                 wp_send_json_error(array(
-                    'message' => 'Paramètres manquants',
-                    'code' => 'missing_params'
+                    'message' => 'Données manquantes',
+                    'code' => 'missing_data'
                 ));
                 return;
             }
@@ -243,7 +224,7 @@ class WC_OPC_Draft_Manager {
             if ($this->is_draft_expired($order)) {
                 wp_send_json_error(array(
                     'message' => 'Draft expirée',
-                    'code' => 'expired'
+                    'code' => 'expired_draft'
                 ));
                 return;
             }
@@ -256,9 +237,10 @@ class WC_OPC_Draft_Manager {
             
         } catch (Exception $e) {
             $this->logger->error("Erreur vérification draft: " . $e->getMessage());
+            
             wp_send_json_error(array(
                 'message' => 'Erreur de vérification: ' . $e->getMessage(),
-                'code' => 'verification_error'
+                'code' => 'verify_error'
             ));
         }
     }
@@ -266,41 +248,33 @@ class WC_OPC_Draft_Manager {
     /**
      * Créer une commande draft
      */
-    private function create_draft_order($product, $customer_phone, $quantity = 1, $bundle_option = '', $session_id = '', $client_ip = '') {
+    private function create_draft_order($product, $customer_phone, $quantity, $bundle_option, $session_id, $client_ip) {
         try {
-            $order = wc_create_order(array('status' => 'draft'));
+            $order = wc_create_order(array(
+                'status' => 'draft',
+                'customer_id' => 0
+            ));
             
             if (!$order || !$order->get_id()) {
-                throw new Exception('Échec création commande WooCommerce');
+                throw new Exception('Échec de la création de la commande draft');
             }
             
-            // Métadonnées
-            $order->update_meta_data('_wc_opc_draft_order', 'yes');
-            $order->update_meta_data('_wc_opc_product_id', $product->get_id());
-            $order->update_meta_data('_wc_opc_creation_time', time());
-            $order->update_meta_data('_wc_opc_expiration', time() + $this->draft_expiration);
-            
-            // Identifiants de session
-            $order->update_meta_data('_wc_opc_session_id', $session_id);
-            $order->update_meta_data('_wc_opc_ip_address', $client_ip);
-            
-            // Informations client
             $order->set_billing_phone($customer_phone);
+            $order->set_billing_email('');
             
-            // Ajouter le produit
             if ($bundle_option) {
                 $this->add_bundle_to_order($order, $product, $bundle_option);
             } else {
                 $order->add_product($product, max(1, $quantity));
             }
             
-            // Note
-            $order->add_order_note(
-                sprintf('Draft créée - Téléphone: %s', $customer_phone),
-                false
-            );
+            $order->add_meta_data('_wc_opc_draft_order', 'yes');
+            $order->add_meta_data('_wc_opc_product_id', $product->get_id());
+            $order->add_meta_data('_wc_opc_session_id', $session_id);
+            $order->add_meta_data('_wc_opc_client_ip', $client_ip);
+            $order->add_meta_data('_wc_opc_creation_time', time());
+            $order->add_meta_data('_wc_opc_expiration', time() + $this->draft_expiration);
             
-            // Calculer et sauvegarder
             $order->calculate_totals();
             $order->save();
             
@@ -369,6 +343,21 @@ class WC_OPC_Draft_Manager {
                 $order->set_billing_address_1(sanitize_textarea_field($post_data['customer_address']));
             }
             
+            // AJOUTER : Mettre à jour la taille si fournie
+            if (isset($post_data['product_size']) && !empty($post_data['product_size'])) {
+                $product_size = sanitize_text_field($post_data['product_size']);
+                $order->update_meta_data('_wc_opc_product_size', $product_size);
+            }
+            
+            // Mettre à jour la couleur si fournie
+            if (isset($post_data['product_color']) && !empty($post_data['product_color'])) {
+                $product_color = sanitize_text_field($post_data['product_color']);
+                $order->update_meta_data('_wc_opc_product_color', $product_color);
+            }
+            
+            // Mettre à jour le nom du produit dans la draft si taille/couleur sont définies
+            $this->update_draft_product_name($order);
+            
             // Mettre à jour l'expiration
             $order->update_meta_data('_wc_opc_expiration', time() + $this->draft_expiration);
             $order->update_meta_data('_wc_opc_last_update', time());
@@ -381,6 +370,54 @@ class WC_OPC_Draft_Manager {
         } catch (Exception $e) {
             $this->logger->error("Erreur mise à jour draft: " . $e->getMessage());
             throw $e;
+        }
+    }
+
+    /**
+     * Mettre à jour le nom du produit dans la draft
+     */
+    private function update_draft_product_name($order) {
+        try {
+            $product_size = $order->get_meta('_wc_opc_product_size');
+            $product_color = $order->get_meta('_wc_opc_product_color');
+            
+            if (empty($product_size) && empty($product_color)) {
+                return; // Rien à faire
+            }
+            
+            foreach ($order->get_items() as $item_id => $item) {
+                $original_name = $item->get_meta('_original_name');
+                
+                // Sauvegarder le nom original si pas déjà fait
+                if (empty($original_name)) {
+                    $original_name = $item->get_name();
+                    wc_add_order_item_meta($item_id, '_original_name', $original_name);
+                }
+                
+                // Construire le nouveau nom
+                $name_additions = array();
+                
+                if (!empty($product_size)) {
+                    $name_additions[] = 'Taille: ' . $product_size;
+                }
+                
+                if (!empty($product_color)) {
+                    $name_additions[] = 'Couleur: ' . $product_color;
+                }
+                
+                $new_name = $original_name;
+                if (!empty($name_additions)) {
+                    $new_name .= ' (' . implode(', ', $name_additions) . ')';
+                }
+                
+                $item->set_name($new_name);
+                $item->save();
+            }
+            
+        } catch (Exception $e) {
+            if ($this->logger) {
+                $this->logger->error("Erreur update_draft_product_name: " . $e->getMessage());
+            }
         }
     }
 

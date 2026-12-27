@@ -248,20 +248,26 @@
                     price = 1; // Prix minimum
                 }
                 
-                // APPLIQUER 50% DU PRIX COMME DEMANDÉ
-                var eventValue = price / 4;
-                
+                // Appliquer le pourcentage de prix configuré (défaut 50%)
+                var priceMultiplier = (typeof wc_opc_params !== 'undefined' && wc_opc_params.price_percentage)
+                    ? (parseFloat(wc_opc_params.price_percentage) / 100)
+                    : 0.5;
+                var eventValue = price * priceMultiplier;
+
+                // ID déterministe — même format que PHP pour la déduplication Facebook
+                // Format : opc_{type}_{order_id}
+                var orderId = data.order_id || data.draft_order_id || '0';
+                var eventId = 'opc_' + eventType.toLowerCase() + '_' + orderId;
+
                 var eventData = {
-                    value: Math.round(eventValue * 100) / 100, // Arrondir à 2 décimales
-                    currency: (typeof wc_opc_params !== 'undefined' && wc_opc_params.product) ? 
+                    value: Math.round(eventValue * 100) / 100,
+                    currency: (typeof wc_opc_params !== 'undefined' && wc_opc_params.product) ?
                         wc_opc_params.product.currency : 'TND',
                     content_ids: ['wc_post_id_' + productId],
                     content_type: 'product',
-                    content_name: (typeof wc_opc_params !== 'undefined' && wc_opc_params.product) ? 
+                    content_name: (typeof wc_opc_params !== 'undefined' && wc_opc_params.product) ?
                         wc_opc_params.product.name : document.title,
-                    source: 'woocommerce-opc',
-                    version: (typeof wc_opc_params !== 'undefined') ? wc_opc_params.version : '2.0.0',
-                    pluginVersion: '2.0.0'
+                    event_id: eventId
                 };
                 
                 // Ajouter contents pour AddToCart et Purchase
@@ -381,18 +387,14 @@
             
             try {
                 if (typeof fbq === 'function') {
-                    // Nettoyer les données pour fbq
+                    // Garder event_id pour la déduplication avec la Conversions API côté serveur
                     var fbqData = Object.assign({}, eventData);
-                    delete fbqData.source;
-                    delete fbqData.version;
-                    delete fbqData.pluginVersion;
-                    delete fbqData.event_id;
-                    
-                    // Envoyer via fbq
-                    fbq('track', eventType, fbqData);
+
+                    // Envoyer via fbq avec l'event_id pour la déduplication Facebook
+                    fbq('track', eventType, fbqData, { eventID: fbqData.event_id });
                     fbqSuccess = true;
-                    
-                    console.log('✅ ' + eventType + ' envoyé via fbq - Valeur: ' + fbqData.value + ' (50% de ' + (fbqData.value * 2) + ')');
+
+                    console.log('✅ ' + eventType + ' envoyé via fbq — Valeur: ' + fbqData.value + ' — event_id: ' + fbqData.event_id);
                 } else {
                     console.warn('⚠️ fbq non disponible pour ' + eventType);
                 }

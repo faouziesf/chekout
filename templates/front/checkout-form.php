@@ -62,6 +62,38 @@ $product_id = $product->get_id();
                     <textarea name="customer_address" id="wc_opc_customer_address" placeholder="<?php _e('Votre adresse', 'wc-one-page-checkout'); ?>"></textarea>
                 </div>
             </div>
+            
+            <?php
+            // Obtenir les options de taille et couleur
+            $bundle_manager = new WC_OPC_Bundle_Manager();
+            $size_options = $bundle_manager->get_size_options($product_id);
+            $color_options = $bundle_manager->get_color_options($product_id);
+            ?>
+            
+            <?php if (!empty($size_options)) : ?>
+            <div class="wc-opc-form-field">
+                <label for="wc_opc_product_size"><?php _e('Taille', 'wc-one-page-checkout'); ?></label>
+                <select name="product_size" id="wc_opc_product_size" required>
+                    <option value=""><?php _e('Choisir une taille', 'wc-one-page-checkout'); ?></option>
+                    <?php foreach ($size_options as $size) : ?>
+                        <option value="<?php echo esc_attr($size); ?>"><?php echo esc_html($size); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php endif; ?>
+            
+            <?php if (!empty($color_options)) : ?>
+            <div class="wc-opc-form-field">
+                <label for="wc_opc_product_color"><?php _e('Couleur', 'wc-one-page-checkout'); ?></label>
+                <select name="product_color" id="wc_opc_product_color" required>
+                    <option value=""><?php _e('Choisir une couleur', 'wc-one-page-checkout'); ?></option>
+                    <?php foreach ($color_options as $color) : ?>
+                        <option value="<?php echo esc_attr($color); ?>"><?php echo esc_html($color); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php endif; ?>
+            
         </div>
         
         <div class="wc-opc-quantity-field">
@@ -83,6 +115,32 @@ $product_id = $product->get_id();
             </div>
         </div>
     </form>
+    
+    <!-- Styles pour les nouveaux champs -->
+    <style>
+    .wc-opc-form-field label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: 600;
+        color: #333;
+    }
+    
+    .wc-opc-form-field select {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        font-size: 16px;
+        line-height: 1.5;
+        transition: border-color 0.3s;
+    }
+    
+    .wc-opc-form-field select:focus {
+        border-color: #4a90e2;
+        outline: none;
+        box-shadow: 0 0 0 2px rgba(74, 144, 226, 0.2);
+    }
+    </style>
 </div>
 
 <script type="text/javascript">
